@@ -73,6 +73,7 @@ export class UninusGreenhouseRollupCard extends HTMLElement {
   _moreInfo(entityId){if(!entityId)return;this.dispatchEvent(new CustomEvent('hass-more-info',{detail:{entityId},bubbles:true,composed:true}))}
   async _control(event){
     event.stopPropagation();
+    if(!this.isConnected)return;
     const button=event.currentTarget;const entityId=button?.dataset?.entity;const action=button?.dataset?.action;const service=action==='position'?'set_cover_position':coverServiceForAction(action);
     if(button?.nodeType&&!this.shadowRoot.contains(button))return;
     const epoch=this._controlEpoch,title=this._config.title;
