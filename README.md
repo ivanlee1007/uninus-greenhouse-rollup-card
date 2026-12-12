@@ -60,7 +60,7 @@ items:
     cover_entity: cover.roof_1
 ```
 
-每個項目設定 `cover_entity` 後，原生 Cover 與 Integration Cover 都使用標準 `cover.open_cover`、`cover.stop_cover`、`cover.close_cover` services。`kind` 可為 `rollup`、`skylight` 或 `shade`；可選的 `direction`、`label`、`icon` 及 `group` 控制顯示與分組。`items` 沒有數量上限，`items_per_row` 只限制每列為 1～4 欄。
+每個項目設定 `cover_entity` 時，原生 Cover 與 Integration Cover 都使用標準 `cover.open_cover`、`cover.stop_cover`、`cover.close_cover` services。`kind` 可為 `rollup`、`skylight` 或 `shade`；可選的 `direction`、`label`、`icon` 及 `group` 控制顯示與分組。`items` 沒有數量上限，`items_per_row` 只限制每列為 1～4 欄。
 
 舊版 `faces:` 設定仍可直接載入，卡片會依東、南、西、北順序遷移；視覺化編輯器下一次儲存時只會輸出新版 `items:`。
 
@@ -161,6 +161,29 @@ Card 主標題會在 `18～24px` 間調整；副標題、狀態、估算位置�
 - 批次操作僅使用本卡片設定的適用 Cover，重複 Entity 去重；失敗或讀回逾時會顯示明確提示。
 - 左側次要資訊維持單行省略，可透過 tooltip 或點擊詳細資料查看。
 
+### 選用：標準 Cover 目標開啟率
+
+`show_target_controls: true` 顯示物理開啟率 **0／50／100%** 預設按鈕，預設不顯示。
+
+```yaml
+show_target_controls: true
+items:
+  - id: roof-1
+    name: 一號天窗
+    cover_entity: cover.roof_1
+```
+
+- 0% 使用 `cover.close_cover`，100% 使用 `cover.open_cover`，50% 使用 `cover.set_cover_position`。
+- 中間目標需要 `SET_POSITION`（`supported_features` 位元 4）及已知位置；估算位置未知／未校正時停用中間目標，但保留可用的端點開／關及停止。
+- `percentage_mode: reversed` 只改變覆蓋率顯示，送出的目標仍是物理開啟率，不反轉。
+- 不樂觀改寫 Cover 位置；服務返回不代表設備到位。命令等待期間阻擋重複方向操作，停止仍可獨立送出。
+
+### 從未合併的環控關聯候選版遷移
+
+此卡片是通用標準 Cover 客戶端：單項、群組、全域與目標控制一律使用原生 Cover services，不讀取環控 Sensor、不呼叫環控服務，也不管理環控模式或人工保持。舊設定中的項目 `climate_entity`、全域 `show_climate_controls` 與 `climate_hold_seconds` 載入即忽略；視覺化編輯器下一次變更／儲存會移除這些鍵。既有 Cover、群組、目標按鈕及百分比設定保留。
+
+人工優先與「動作完成／確認停止後才開始保持」完全由支援此政策的後端處理；保持時間請在後端設定 `default_hold_seconds`，不要沿用卡片保持秒數。環控模式請在獨立後端管理介面設定，卡片開／停／關不切換模式。保持到期由下一次正常環控評估依最新狀態決定，不由卡片重播命令。一般原生 Cover 可正常使用，但卡片本身不保證任意 Cover provider 都具有相同的原子仲裁／安全保護；應先確認後端支援。原有「行程結束自動停機」仍是獨立的繼電器行程保護，不是人工保持或環控模式開關。
+
 ### 全域控制
 
 在視覺化設定的「版面與外觀」中啟用「顯示『全開／全停／全關』全域控制」，或在 YAML 設定：
@@ -172,6 +195,7 @@ show_global_controls: true
 - `全開`：對卡片內支援開啟的 Cover 呼叫 `cover.open_cover`。
 - `全停`：對卡片內支援停止的 Cover 呼叫 `cover.stop_cover`。
 - `全關`：對卡片內支援關閉的 Cover 呼叫 `cover.close_cover`。
+- 所有項目均使用上述標準 Cover 服務；自動化仲裁與人工保持由支援的後端獨立處理。
 - 全域操作只控制目前這張卡片 `items` 中已設定、可用且支援該動作的 `cover.*`；不會搜尋或控制卡片之外的 Cover。
 - 重複設定的相同 Entity 只會呼叫一次；不可用、未設定、唯讀或不支援該動作的 Entity 會略過。
 - `show_global_controls` 預設為 `false`，升級既有卡片不會自行改變版面。
@@ -235,7 +259,7 @@ items:
 ## 開發
 
 ```bash
-npm install
+npm ci --ignore-scripts
 npm test
 npm run build
 npm run check
@@ -243,7 +267,7 @@ npx playwright install chromium webkit
 npm run test:browser
 ```
 
-建置輸出為 `uninus-greenhouse-rollup-card.js`。CI 會執行 JavaScript 測試、bundle 建置、語法檢查、HACS validation 與版本一致性檢查。
+使用 Node.js 22 或更新版本執行測試與建置；瀏覽器測試使用 Playwright Chromium，只啟動 `127.0.0.1` 合成 HA 測試頁，不會連線正式 HA 或操作馬達。建置輸出為 `uninus-greenhouse-rollup-card.js`。CI 會執行 JavaScript 測試、bundle 建置、語法檢查、HACS validation 與版本一致性檢查。
 
 捲動回歸測試可單獨執行 `node scripts/verify-scroll-stability.mjs`（先執行 `npm run build`）。它會在 WebKit 與 Chromium 檢查手機／桌面寬度、整頁／Shadow DOM 內的捲動容器，以及有／無鍵盤焦點時的連續 HA 更新；原始碼與發佈 bundle 都必須保持捲動位置、更新狀態，且每次點擊只發送一次事件或服務呼叫。卡片更新保留既有 DOM，避免 WebKit 在整棵 Shadow DOM 被替換時重設捲動位置；焦點恢復使用 `preventScroll`。這些是引擎自動測試，不等同 iPhone 實機驗證。
 

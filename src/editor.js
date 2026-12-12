@@ -26,7 +26,7 @@ export class UninusGreenhouseRollupCardEditor extends HTMLElement {
   _handleChange(event){
     const element=event.target.closest?.('[data-property]')||event.target;if(!element?.dataset?.property)return;
     // HA pickers emit native search-blur changes before the selected value is ready.
-    if(element.localName==='ha-entity-picker'&&event.type!=='value-changed')return;
+    if(element.localName==='ha-entity-picker'&&(event.type!=='value-changed'||!this.shadowRoot.contains(element)))return;
     const valueType=element.dataset.valueType;let value=event.detail?.value??(valueType==='boolean'?element.checked:element.value??'');if(element.dataset.number==='true')value=Number(value);
     const change={property:element.dataset.property,value,valueType,itemId:element.dataset.item||undefined};
     let next=applyEditorChange(this._config,change);
@@ -69,6 +69,8 @@ export class UninusGreenhouseRollupCardEditor extends HTMLElement {
         <div class="field switch"><label>啟用動畫</label><input type="checkbox" data-property="animation" data-value-type="boolean" ${c.animation?'checked':''}></div>
         <div class="field switch full"><label>顯示「全開／全停／全關」全域控制</label><input type="checkbox" data-property="show_global_controls" data-value-type="boolean" ${c.show_global_controls?'checked':''}></div>
         <div class="field switch full"><label>依群組顯示「全開／全停／全關」控制</label><input type="checkbox" data-property="show_group_controls" data-value-type="boolean" ${c.show_group_controls?'checked':''}></div>
+        <div class="field switch full"><label>顯示目標開啟率 0／50／100% 按鈕</label><input type="checkbox" data-property="show_target_controls" data-value-type="boolean" ${c.show_target_controls?'checked':''}></div>
+
       </div></section>
       <section class="section"><h3>Cover 項目</h3><div class="items">${c.items.map((item,index)=>this._renderItem(item,index)).join('')}</div><button type="button" class="add-item" data-action="add-item">＋ 新增 Cover 項目</button></section>
     </div>`;

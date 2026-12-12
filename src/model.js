@@ -25,6 +25,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   animation: true,
   show_global_controls: false,
   show_group_controls: false,
+  show_target_controls: false,
+
   unit: '秒',
   status_idle_color: '#8798a2',
   status_moving_color: '#ffd54a',
@@ -51,7 +53,7 @@ function uniqueItemId(value, used, index) {
 
 function normalizeItem(input, index, used, legacyKey = '') {
   const base = FACE_DEFAULTS[legacyKey] ?? { name: `Cover ${index + 1}`, compass: '' };
-  const value = input && typeof input === 'object' ? input : {};
+  const { climate_entity: _obsoleteBinding, ...value } = input && typeof input === 'object' ? input : {};
   const id = uniqueItemId(value.id ?? value.key ?? legacyKey, used, index);
   return {
     cover_entity: '',
@@ -88,7 +90,7 @@ function migrateFaces(faces) {
 
 export function normalizeConfig(raw = {}) {
   const input = raw && typeof raw === 'object' ? raw : {};
-  const { force_1x4: legacyForceOneByFour, ...config } = input;
+  const { force_1x4: legacyForceOneByFour, show_climate_controls: _obsoleteControls, climate_hold_seconds: _obsoleteHold, ...config } = input;
   const hasItems = Object.hasOwn(config, 'items') && Array.isArray(config.items);
   const suppliedItems = hasItems ? config.items : migrateFaces(config.faces);
   const usedIds = new Set();
@@ -106,6 +108,8 @@ export function normalizeConfig(raw = {}) {
     animation: config.animation !== false,
     show_global_controls: config.show_global_controls === true,
     show_group_controls: config.show_group_controls === true,
+    show_target_controls: config.show_target_controls === true,
+
     items: suppliedItems.map((item, index) => normalizeItem(item, index, usedIds, hasItems ? '' : FACE_KEYS[index])),
   };
   for (const key of ['status_idle_color', 'status_moving_color', 'closed_color', 'open_color']) {
@@ -278,6 +282,30 @@ export function coverServiceForAction(action) {
   return ({ open: 'open_cover', stop: 'stop_cover', close: 'close_cover' })[action] ?? '';
 }
 
+// Standard Cover routing is independent of any backend automation policy.
+export function coverActionError(config, hass, entityId, action, target) {
+  const item = config.items.find((item) => item.entity_mode !== 'position_entity' && item.cover_entity === entityId);
+  if (!item || !/^cover\.[a-z0-9_]+$/.test(entityId)) return 'Cover 不在此卡片控制範圍';
+  const state = resolveFaceState(item, hass.states);
+  if (!state.available) return 'Cover 狀態不可用';
+  if (action === 'stop') return state.supports?.stop === false ? 'Cover 不支援停止' : '';
+  if (state.commandState === 'conflict') return 'Cover 控制衝突，請先停止';
+  if (action === 'position') {
+    if (!Number.isInteger(target) || target < 0 || target > 100) return '目標必須是 0～100 整數';
+    const features = hass.states?.[entityId]?.attributes?.supported_features;
+    if (!Number.isInteger(features) || !(features & 4) || !state.positionKnown || state.confidence === 'unknown') return '中間位置需要 SET_POSITION 能力及已知位置';
+  } else if (!['open', 'close'].includes(action) || state.supports?.[action] === false) return 'Cover 不支援此控制';
+  return '';
+}
+
+export async function executeCoverAction(config, hass, entityId, action, target) {
+  const error = coverActionError(config, hass, entityId, action, target);
+  if (error) throw new Error(error);
+  await hass.callService('cover', action === 'position' ? 'set_cover_position' : coverServiceForAction(action), {
+    entity_id: entityId, ...(action === 'position' ? { position: target } : {}),
+  });
+}
+
 export function resolveGlobalControlTargets(config, states = {}, action, group = '') {
   if (!coverServiceForAction(action)) return [];
   const targets = new Set();
@@ -358,6 +386,7 @@ export function applyEditorChange(config, { itemId, faceKey, property, value, va
 }
 
 export function configForSave(config) {
+  config = normalizeConfig(config);
   const result = {
     ...config,
     items: config.items.map((item) => {
